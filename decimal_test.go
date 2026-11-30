@@ -5164,6 +5164,163 @@ func TestRoundCeilFloorToZeroRepresentation(t *testing.T) {
 	}
 }
 
+// roundToMultipleFor calls RoundToMultiple by name, so this file still compiles before the method exists; a missing method fails the test with a clear message.
+func roundToMultipleFor(t *testing.T, d Decimal, step Decimal) (Decimal, error) {
+	t.Helper()
+	m := reflect.ValueOf(d).MethodByName("RoundToMultiple")
+	if !m.IsValid() {
+		t.Fatalf("Decimal has no method RoundToMultiple")
+	}
+	out := m.Call([]reflect.Value{reflect.ValueOf(step)})
+	if len(out) != 2 {
+		t.Fatalf("RoundToMultiple returns %d values, want 2", len(out))
+	}
+	got, ok := out[0].Interface().(Decimal)
+	if !ok {
+		t.Fatalf("RoundToMultiple first result is %T, want Decimal", out[0].Interface())
+	}
+	var err error
+	if out[1].Kind() == reflect.Interface && !out[1].IsNil() {
+		e, ok := out[1].Interface().(error)
+		if !ok {
+			t.Fatalf("RoundToMultiple second result is %T, want error", out[1].Interface())
+		}
+		err = e
+	}
+	return got, err
+}
+
+func TestRoundToMultiple_QP_QTGO_2_1(t *testing.T) {
+	// [QP-QTGO-2-1] Returns the nearest multiple with a nil error when rounding down
+	got, err := roundToMultipleFor(t, New(7, 0), New(5, 0))
+	if err != nil {
+		t.Fatalf("RoundToMultiple(7, 5): unexpected error %v", err)
+	}
+	if want := New(5, 0); !got.Equal(want) {
+		t.Errorf("RoundToMultiple(7, 5) = %v, want %v", got, want)
+	}
+}
+
+func TestRoundToMultiple_QP_QTGO_2_2(t *testing.T) {
+	// [QP-QTGO-2-2] Rounds up to the next multiple when the value is above halfway
+	got, err := roundToMultipleFor(t, New(8, 0), New(5, 0))
+	if err != nil {
+		t.Fatalf("RoundToMultiple(8, 5): unexpected error %v", err)
+	}
+	if want := New(10, 0); !got.Equal(want) {
+		t.Errorf("RoundToMultiple(8, 5) = %v, want %v", got, want)
+	}
+}
+
+func TestRoundToMultiple_QP_QTGO_2_3(t *testing.T) {
+	// [QP-QTGO-2-3] Rounds a fractional value to a fractional step exactly
+	in, _ := NewFromString("1.234")
+	step, _ := NewFromString("0.05")
+	got, err := roundToMultipleFor(t, in, step)
+	if err != nil {
+		t.Fatalf("RoundToMultiple(1.234, 0.05): unexpected error %v", err)
+	}
+	want, _ := NewFromString("1.25")
+	if !got.Equal(want) {
+		t.Errorf("RoundToMultiple(1.234, 0.05) = %v, want %v", got, want)
+	}
+}
+
+func TestRoundToMultiple_QP_QTGO_2_4(t *testing.T) {
+	// [QP-QTGO-2-4] Rounds a large value to the nearest hundred
+	got, err := roundToMultipleFor(t, New(12345, 0), New(100, 0))
+	if err != nil {
+		t.Fatalf("RoundToMultiple(12345, 100): unexpected error %v", err)
+	}
+	if want := New(12300, 0); !got.Equal(want) {
+		t.Errorf("RoundToMultiple(12345, 100) = %v, want %v", got, want)
+	}
+}
+
+func TestRoundToMultiple_QP_QTGO_2_5(t *testing.T) {
+	// [QP-QTGO-2-5] Rounds an exact positive halfway value away from zero
+	in, _ := NewFromString("7.5")
+	got, err := roundToMultipleFor(t, in, New(5, 0))
+	if err != nil {
+		t.Fatalf("RoundToMultiple(7.5, 5): unexpected error %v", err)
+	}
+	if want := New(10, 0); !got.Equal(want) {
+		t.Errorf("RoundToMultiple(7.5, 5) = %v, want %v", got, want)
+	}
+}
+
+func TestRoundToMultiple_QP_QTGO_2_6(t *testing.T) {
+	// [QP-QTGO-2-6] Rounds an exact negative halfway value away from zero
+	in, _ := NewFromString("-7.5")
+	got, err := roundToMultipleFor(t, in, New(5, 0))
+	if err != nil {
+		t.Fatalf("RoundToMultiple(-7.5, 5): unexpected error %v", err)
+	}
+	if want := New(-10, 0); !got.Equal(want) {
+		t.Errorf("RoundToMultiple(-7.5, 5) = %v, want %v", got, want)
+	}
+}
+
+func TestRoundToMultiple_QP_QTGO_2_7(t *testing.T) {
+	// [QP-QTGO-2-7] Returns a value that is already a multiple unchanged
+	got, err := roundToMultipleFor(t, New(10, 0), New(5, 0))
+	if err != nil {
+		t.Fatalf("RoundToMultiple(10, 5): unexpected error %v", err)
+	}
+	if want := New(10, 0); !got.Equal(want) {
+		t.Errorf("RoundToMultiple(10, 5) = %v, want %v", got, want)
+	}
+}
+
+func TestRoundToMultiple_QP_QTGO_2_8(t *testing.T) {
+	// [QP-QTGO-2-8] Returns zero when the receiver is zero
+	got, err := roundToMultipleFor(t, New(0, 0), New(5, 0))
+	if err != nil {
+		t.Fatalf("RoundToMultiple(0, 5): unexpected error %v", err)
+	}
+	if want := New(0, 0); !got.Equal(want) {
+		t.Errorf("RoundToMultiple(0, 5) = %v, want %v", got, want)
+	}
+}
+
+func TestRoundToMultiple_QP_QTGO_2_9(t *testing.T) {
+	// [QP-QTGO-2-9] Rejects a zero step with decimal.Zero and the exact error message
+	const msg = "decimal: step must be greater than zero"
+	got, err := roundToMultipleFor(t, New(7, 0), New(0, 0))
+	if err == nil || err.Error() != msg {
+		t.Errorf("RoundToMultiple(7, 0) error = %v, want %q", err, msg)
+	}
+	if !got.Equal(Zero) {
+		t.Errorf("RoundToMultiple(7, 0) = %v, want decimal.Zero", got)
+	}
+}
+
+func TestRoundToMultiple_QP_QTGO_2_10(t *testing.T) {
+	// [QP-QTGO-2-10] Rejects a negative step with decimal.Zero and the exact error message
+	const msg = "decimal: step must be greater than zero"
+	got, err := roundToMultipleFor(t, New(7, 0), New(-5, 0))
+	if err == nil || err.Error() != msg {
+		t.Errorf("RoundToMultiple(7, -5) error = %v, want %q", err, msg)
+	}
+	if !got.Equal(Zero) {
+		t.Errorf("RoundToMultiple(7, -5) = %v, want decimal.Zero", got)
+	}
+}
+
+func TestRoundToMultiple_QP_QTGO_2_11(t *testing.T) {
+	// [QP-QTGO-2-11] Rounds an exact halfway decimal correctly where binary floating point would not
+	in, _ := NewFromString("0.15")
+	step, _ := NewFromString("0.1")
+	got, err := roundToMultipleFor(t, in, step)
+	if err != nil {
+		t.Fatalf("RoundToMultiple(0.15, 0.1): unexpected error %v", err)
+	}
+	want, _ := NewFromString("0.2")
+	if !got.Equal(want) {
+		t.Errorf("RoundToMultiple(0.15, 0.1) = %v, want %v", got, want)
+	}
+}
+
 func TestRoundingExponentNormalization(t *testing.T) {
 	type testCase struct {
 		fn      string
