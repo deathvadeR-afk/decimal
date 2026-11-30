@@ -1307,6 +1307,45 @@ func (d Decimal) Round(places int32) Decimal {
 	return ret
 }
 
+// RoundToMultiple rounds the decimal to the nearest multiple of step.
+// Exact halfway cases are rounded away from zero. A value already on a
+// multiple is returned unchanged. If step is zero or negative, it returns
+// Zero and an error.
+func (d Decimal) RoundToMultiple(step Decimal) (Decimal, error) {
+	if step.getValue().Sign() <= 0 {
+		return Zero, fmt.Errorf("decimal: step must be greater than zero")
+	}
+
+	// bring both values to the smaller exponent so they are exact integers
+	exp := d.exp
+	if step.exp < exp {
+		exp = step.exp
+	}
+	dn := d.rescale(exp).getValue()
+	sn := step.rescale(exp).getValue()
+
+	// q is truncated toward zero, r has the sign of dn
+	q, r := new(big.Int).QuoRem(dn, sn, new(big.Int))
+	if r.Sign() == 0 {
+		return d, nil
+	}
+
+	// move q away from zero when |r| * 2 >= sn
+	twiceR := new(big.Int).Lsh(new(big.Int).Abs(r), 1)
+	if twiceR.Cmp(sn) >= 0 {
+		if dn.Sign() < 0 {
+			q.Sub(q, big.NewInt(1))
+		} else {
+			q.Add(q, big.NewInt(1))
+		}
+	}
+
+	return Decimal{
+		value: new(big.Int).Mul(q, sn),
+		exp:   exp,
+	}, nil
+}
+
 // RoundCeil rounds the decimal towards +infinity.
 //
 // Example:
