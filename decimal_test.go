@@ -5164,6 +5164,91 @@ func TestRoundCeilFloorToZeroRepresentation(t *testing.T) {
 	}
 }
 
+// callRoundToMultipleForTest calls RoundToMultiple through reflection, so the
+// test package still compiles, and the test fails with a clear message, while
+// the method is missing or has another signature.
+func callRoundToMultipleForTest(t *testing.T, d, step Decimal) (Decimal, error) {
+	t.Helper()
+	method := reflect.ValueOf(d).MethodByName("RoundToMultiple")
+	if !method.IsValid() {
+		t.Fatalf("Decimal has no method RoundToMultiple")
+	}
+	decimalType := reflect.TypeOf(Decimal{})
+	errorType := reflect.TypeOf((*error)(nil)).Elem()
+	mt := method.Type()
+	if mt.NumIn() != 1 || mt.In(0) != decimalType || mt.NumOut() != 2 || mt.Out(0) != decimalType || mt.Out(1) != errorType {
+		t.Fatalf("RoundToMultiple has type %v, want func(Decimal) (Decimal, error)", mt)
+	}
+	out := method.Call([]reflect.Value{reflect.ValueOf(step)})
+	res, _ := out[0].Interface().(Decimal)
+	err, _ := out[1].Interface().(error)
+	return res, err
+}
+
+// checkRoundToMultipleCase checks one RoundToMultiple call. A non-empty wantErr
+// means the call must fail with that exact message and return Zero.
+func checkRoundToMultipleCase(t *testing.T, value, step, want, wantErr string) {
+	t.Helper()
+	got, err := callRoundToMultipleForTest(t, RequireFromString(value), RequireFromString(step))
+	if wantErr != "" {
+		if err == nil {
+			t.Fatalf("RoundToMultiple(%s, %s) returned no error, want %q", value, step, wantErr)
+		}
+		if err.Error() != wantErr {
+			t.Errorf("error = %q, want %q", err.Error(), wantErr)
+		}
+		if !got.Equal(Zero) {
+			t.Errorf("result = %s, want 0", got)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatalf("RoundToMultiple(%s, %s) returned error %v", value, step, err)
+	}
+	if !got.Equal(RequireFromString(want)) {
+		t.Errorf("RoundToMultiple(%s, %s) = %s, want %s", value, step, got, want)
+	}
+}
+
+func TestRoundToMultiple(t *testing.T) {
+	t.Run("[QP-QPDECIM-1-1] rounds 7 down to 5 with step 5", func(t *testing.T) {
+		checkRoundToMultipleCase(t, "7", "5", "5", "")
+	})
+	t.Run("[QP-QPDECIM-1-2] rounds 8 up to 10 with step 5", func(t *testing.T) {
+		checkRoundToMultipleCase(t, "8", "5", "10", "")
+	})
+	t.Run("[QP-QPDECIM-1-3] rounds a decimal value to a decimal step", func(t *testing.T) {
+		checkRoundToMultipleCase(t, "1.234", "0.05", "1.25", "")
+	})
+	t.Run("[QP-QPDECIM-1-4] rounds a large value to a multiple of 100", func(t *testing.T) {
+		checkRoundToMultipleCase(t, "12345", "100", "12300", "")
+	})
+	t.Run("[QP-QPDECIM-1-5] rounds a positive halfway value away from zero", func(t *testing.T) {
+		checkRoundToMultipleCase(t, "7.5", "5", "10", "")
+	})
+	t.Run("[QP-QPDECIM-1-6] rounds a negative halfway value away from zero", func(t *testing.T) {
+		checkRoundToMultipleCase(t, "-7.5", "5", "-10", "")
+	})
+	t.Run("[QP-QPDECIM-1-7] returns a receiver that is already a multiple unchanged", func(t *testing.T) {
+		checkRoundToMultipleCase(t, "10", "5", "10", "")
+	})
+	t.Run("[QP-QPDECIM-1-8] returns zero for a receiver of zero", func(t *testing.T) {
+		checkRoundToMultipleCase(t, "0", "5", "0", "")
+	})
+	t.Run("[QP-QPDECIM-1-9] rejects a zero step with the fixed error", func(t *testing.T) {
+		checkRoundToMultipleCase(t, "7", "0", "0", "decimal: step must be greater than zero")
+	})
+	t.Run("[QP-QPDECIM-1-10] rejects a negative step with the fixed error", func(t *testing.T) {
+		checkRoundToMultipleCase(t, "7", "-5", "0", "decimal: step must be greater than zero")
+	})
+}
+
+func TestRoundToMultipleSignature(t *testing.T) {
+	t.Run("[QP-QPDECIM-1-11] exposes the method with the stated signature", func(t *testing.T) {
+		_, _ = callRoundToMultipleForTest(t, RequireFromString("7"), RequireFromString("5"))
+	})
+}
+
 func TestRoundingExponentNormalization(t *testing.T) {
 	type testCase struct {
 		fn      string

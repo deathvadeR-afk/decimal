@@ -17,6 +17,7 @@
 package decimal
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -858,6 +859,33 @@ func (d Decimal) DivRound(d2 Decimal, precision int32) Decimal {
 func (d Decimal) Mod(d2 Decimal) Decimal {
 	_, r := d.QuoRem(d2, 0)
 	return r
+}
+
+// RoundToMultiple returns the multiple of step nearest to d.
+// A value exactly halfway between two multiples is rounded away from zero.
+// It returns decimal.Zero and an error if step is zero or negative.
+func (d Decimal) RoundToMultiple(step Decimal) (Decimal, error) {
+	if step.Sign() <= 0 {
+		return Zero, errors.New("decimal: step must be greater than zero")
+	}
+	// q is the exact quotient d / step.
+	q := new(big.Rat).Quo(d.Rat(), step.Rat())
+	num, den := q.Num(), q.Denom()
+	// t is the quotient truncated toward zero; rem has the sign of num.
+	var t, rem big.Int
+	t.QuoRem(num, den, &rem)
+	// Round away from zero when the fractional part is at least one half.
+	var twiceRem big.Int
+	twiceRem.Abs(&rem)
+	twiceRem.Lsh(&twiceRem, 1)
+	if twiceRem.Cmp(den) >= 0 {
+		if num.Sign() < 0 {
+			t.Sub(&t, oneInt)
+		} else {
+			t.Add(&t, oneInt)
+		}
+	}
+	return NewFromBigInt(&t, 0).Mul(step), nil
 }
 
 // NumDigits returns the number of digits of the decimal coefficient (d.Value)
