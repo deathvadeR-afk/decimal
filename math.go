@@ -921,9 +921,9 @@ func (d Decimal) Ln(precision int32) (Decimal, error) {
 
 var (
 	// Pi/4 split into three parts
-	pi4A = NewFromFloat(7.85398125648498535156e-1)                             // 0x3fe921fb40000000
-	pi4B = NewFromFloat(3.77489470793079817668e-8)                             // 0x3e64442d00000000
-	pi4C = NewFromFloat(2.69515142907905952645e-15)                            // 0x3ce8469898cc5170
+	pi4A = RequireFromString("0.78539812564849853515625")                             // 0x3fe921fb40000000
+	pi4B = RequireFromString("0.000000037748947079307981766760349273681640625")                             // 0x3e64442d00000000
+	pi4C = RequireFromString("0.0000000000000026951514290790594840552293498803455566617363892145675663414294831454753875732421875")                            // 0x3ce8469898cc5170
 	m4PI = NewFromFloat(1.273239544735162542821171882678754627704620361328125) // 4/pi
 
 	atanP0 = NewFromFloat(-8.750608600031904122785e-01)
